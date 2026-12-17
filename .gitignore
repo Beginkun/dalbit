@@ -1,0 +1,10 @@
+.venv/
+libs/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.log
+*.lnk
+preferences.json
+KRDICT-*.json
+*.zip

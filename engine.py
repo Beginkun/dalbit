@@ -69,6 +69,8 @@ class Item:
     start: int
     end: int
     kind: str
+    hanja: str = ''
+    hanja_note: str = ''
 
 def parse_entry(raw):
     lines=[s.strip() for s in raw.splitlines() if s.strip()]
@@ -117,6 +119,7 @@ class Engine:
     def __init__(self,dbpath=ROOT/'study.sqlite'):
         self.kiwi=Kiwi(num_workers=1)
         self.lex=sqlite3.connect((ROOT/'words.sqlite').as_uri()+'?mode=ro',uri=True)
+        self.has_hanja = any(column[1] == 'hanja' for column in self.lex.execute('PRAGMA table_info(words)'))
         self.db=sqlite3.connect(dbpath)
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS stats(word TEXT PRIMARY KEY, hits INTEGER DEFAULT 0,known INTEGER DEFAULT 0);
@@ -127,13 +130,23 @@ class Engine:
 
     @lru_cache(maxsize=4096)
     def lookup(self,word,pos):
-        rows=self.lex.execute('SELECT pos,ja,zh FROM words WHERE word=? ORDER BY score DESC',(word,)).fetchall()
+        origin_column = 'hanja' if self.has_hanja else "''"
+        rows=self.lex.execute(f'SELECT pos,ja,zh,{origin_column} FROM words WHERE word=? ORDER BY score DESC',(word,)).fetchall()
         pref={'VV':'动词','VA':'形容词','NNG':'名词','MAG':'副词','NP':'代词'}.get(pos[:3], '')
         rows.sort(key=lambda row: not row[0].startswith(pref))
         def gloss(i):
             senses=[v.strip() for row in rows[:3] for v in row[i].split(' / ') if v.strip()]
             return ' / '.join(list(dict.fromkeys(senses))[:4])
-        return gloss(1),gloss(2)
+        origins = list(dict.fromkeys(row[3] for row in rows[:3]))
+        hanja = '・'.join(origin for origin in origins if origin)
+        note = ''
+        if hanja and len(origins) > 1:
+            notes = []
+            for _, ja, zh, origin in rows[:3]:
+                meaning = (ja or zh).split(' / ')[0]
+                notes.append(f'{origin or "无汉字表记"}：{meaning}')
+            note = '　'.join(dict.fromkeys(notes))
+        return gloss(1),gloss(2),hanja,note
 
     @lru_cache(maxsize=128)
     def analyze(self,text):
@@ -148,9 +161,9 @@ class Engine:
             if not t.tag.startswith(('N','V','M','IC','XR')): continue
             if t.tag in ('VCP','VCN','VX') or (t.tag=='NNB' and t.form in ('것','거','수','뻔','듯')): continue
             word=t.lemma
-            ja,zh=self.lookup(word,t.tag)
+            ja,zh,hanja,note=self.lookup(word,t.tag)
             if not ja and not zh: continue
-            items.append(Item(word,ja,zh,t.start,t.start+t.len,'单词'))
+            items.append(Item(word,ja,zh,t.start,t.start+t.len,'单词',hanja,note))
         return items
 
     def record(self,source,pos,text,items):

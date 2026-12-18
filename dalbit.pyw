@@ -303,9 +303,9 @@ class App:
         selected=sentence[a:b].strip()
         hit.sort(key=lambda i:(i.kind!=('语法' if selected_range else '单词'),i.start))
         if selected_range and selected:
-            ja,zh=self.engine.lookup(selected,'')
+            ja,zh,hanja,note=self.engine.lookup(selected,'')
             if (ja or zh) and all(i.word!=selected for i in hit):
-                hit.insert(0,Item(selected,ja,zh,a,b,'单词'))
+                hit.insert(0,Item(selected,ja,zh,a,b,'单词',hanja,note))
         if not hit and selected:
             hit=[Item(selected,'','辞书未收录，可收藏原句。',a,b,'摘录')]
         return hit
@@ -328,12 +328,18 @@ class App:
         hits,known=self.engine.stats(item)
         label(top,item.kind,GOLD if item.kind=='语法' else MINT,9).pack(side='left')
         tk.Label(top,text=item.word,font=(KO,12,'bold'),bg=PANEL,fg=INK).pack(side='left',padx=6)
+        if item.hanja:
+            origin = f'候选：{item.hanja}' if item.hanja_note else item.hanja
+            tk.Label(top,text=f'（{origin}）',font=(KO,10),bg=PANEL,fg=GOLD).pack(side='left')
         liked=self.engine.db.execute('SELECT 1 FROM saved WHERE word=? AND sentence=?',(item.word,self.sentence)).fetchone()
         star=button(top,'★ 已存' if liked else '☆ 收藏',lambda:self.save(item,star),GOLD)
         star.pack(side='right')
         button(top,'已掌握 ✓' if known else '掌握',lambda:self.mark(item),MINT if known else SUB).pack(side='right')
         if hits: label(top,str(hits)+' 句',SUB,9).pack(side='right')
         width=max(380,self.canvas.winfo_width()-32,self.win.winfo_width()-66)
+        if item.hanja_note:
+            tk.Label(card,text=item.hanja_note,font=(KO,9),fg=GOLD,bg=PANEL,
+                     wraplength=width,justify='left',anchor='w').pack(fill='x')
         for gloss,color in [(item.ja,INK),(item.zh,SUB)]:
             if not gloss: continue
             value=gloss if self.mode=='精读' or self.focused else gloss.split(' / ')[0].split('。')[0]
